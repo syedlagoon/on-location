@@ -10,8 +10,8 @@
   /* Colors — core */
   --color-bg: #0a0a0a;
   --color-fg: #f0f0f0;
-  --color-fg-muted: rgba(240, 240, 240, 0.5);
-  --color-fg-subtle: rgba(240, 240, 240, 0.35);
+  --color-fg-muted: rgba(240, 240, 240, 0.68);
+  --color-fg-subtle: rgba(240, 240, 240, 0.55);
 
   /* Colors — accent */
   --color-accent: #ffc83c;
@@ -97,8 +97,8 @@
 [data-theme="day"] {
   --color-bg: #f5f3ee;
   --color-fg: #1a1a1a;
-  --color-fg-muted: rgba(26, 26, 26, 0.55);
-  --color-fg-subtle: rgba(26, 26, 26, 0.35);
+  --color-fg-muted: rgba(26, 26, 26, 0.72);
+  --color-fg-subtle: rgba(26, 26, 26, 0.55);
 
   --color-accent: #c45a20;
   --color-accent-hover: #d96a2a;
@@ -823,7 +823,7 @@ body {
   bottom: var(--space-xl);
   right: var(--space-xl);
   font-size: 10px;
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
   color: var(--color-fg-subtle);
   z-index: 2;
   letter-spacing: 0.02em;
@@ -848,10 +848,13 @@ body {
 
 #control-hint {
   position: fixed;
-  bottom: calc(var(--space-xl) + 16px);
+  /* sits above the timeline card's footprint, in its own strip */
+  bottom: calc(var(--space-lg) + 118px);
   right: var(--space-xl);
+  max-width: 260px;
+  text-align: right;
   font-size: var(--text-label);
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
   color: var(--color-fg-subtle);
   z-index: 2;
   letter-spacing: 0.02em;
@@ -1847,10 +1850,11 @@ body {
   }
 
   #toolbar {
-    top: var(--space-lg);
+    /* docked below the title block so it never covers the subtitle */
+    top: 104px;
     right: var(--space-lg);
     width: 170px;
-    max-height: calc(100vh - 120px);
+    max-height: calc(100vh - 200px);
     overflow-y: auto;
     /* Scrollbar styling consistent with detail panel */
     scrollbar-width: thin;
@@ -1924,17 +1928,16 @@ body {
   }
 
   #attribution {
-    bottom: auto;
-    top: 170px;
+    /* clear of both the docked toolbar (top right) and the timeline card */
+    bottom: 112px;
     right: var(--space-lg);
     font-size: 9px;
   }
 
   #control-hint {
-    bottom: auto;
-    top: 184px;
-    right: var(--space-lg);
-    font-size: 9px;
+    /* mouse gestures mean nothing on touch; the hint only collided with
+       the attribution here */
+    display: none;
   }
 
   .toolbar-expandable .cat-pill {
