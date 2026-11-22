@@ -46,7 +46,7 @@ On Location — an interactive deck.gl visualization of NYC film-permit activity
 
 Update this section as scripts are created.
 
-- `npm run dev` — local dev server
+- `npm run dev` — local dev server. Mounts a lil-gui tweak panel (`src/debug-panel.ts`, collapsed; add `?debug` to the URL to open it) for the layer tunables in `TUNE` (`src/main.ts`), post-processing passes and camera pitch. Dev only: it sits behind `import.meta.env.DEV` and is absent from `npm run build` output
 - `npm run build` — production build
 - `npm run data` — run the data pipeline; regenerates `public/data/counts.json`
 - `npm run boundaries` — download boundary GeoJSON files and simplify them with mapshaper (15%, keep-shapes, 5-decimal coords; via pinned `npx`). Idempotent, skips existing. Keep boundaries simplified: vertex count is per-frame cost when the month changes

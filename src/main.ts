@@ -463,6 +463,20 @@ const HERO_VIEW_STATE = {
 
 const ELEVATION_SCALE = 150;
 
+/** Layer tunables read by the layer builders. Fixed in production; the
+ *  dev-only tweak panel (src/debug-panel.ts) edits them live. */
+const TUNE = {
+  elevationScale: ELEVATION_SCALE,
+  barOpacity: 1,
+  elevationTransitionMs: 700,
+  colorTransitionMs: 700,
+  circleOpacity: 0.8,
+  circleMinRadius: 200,
+  circleMaxRadius: 2000,
+  radiusTransitionMs: 800,
+};
+export type Tunables = typeof TUNE;
+
 // --- Theme state ---
 // Initialized from localStorage (or defaults to "night").
 // Updated via applyTheme() which also sets CSS data-theme and rebuilds layers.
@@ -1486,6 +1500,7 @@ async function main(): Promise<void> {
       extruded: true,
       wireframe: false,
       pickable: true,
+      opacity: TUNE.barOpacity,
       autoHighlight: true,
       highlightColor: currentTheme.highlightColor,
       getElevation: (f: AreaFeature) => {
@@ -1494,7 +1509,7 @@ async function main(): Promise<void> {
         const count = countsMap[resolved.countsKey]?.[month] ?? 0;
         // Sqrt scaling compresses the range: hot spots are still tall
         // but don't tower over everything, reducing back-to-front occlusion.
-        return Math.sqrt(count) * ELEVATION_SCALE;
+        return Math.sqrt(count) * TUNE.elevationScale;
       },
       getFillColor: (f: AreaFeature) => {
         const resolved = resolveFeature(f, unit);
@@ -1506,14 +1521,14 @@ async function main(): Promise<void> {
       getLineColor: currentTheme.barLineColor,
       material: currentTheme.material,
       updateTriggers: {
-        getElevation: [month, unit, catTrigger],
+        getElevation: [month, unit, catTrigger, TUNE.elevationScale],
         getFillColor: [month, unit, catTrigger, currentThemeName],
       },
       // No transitions mid-drag (see scrubDragging): for extruded polygons
       // each restarted transition forces a synchronous GPU readback.
       transitions: scrubDragging ? undefined : {
-        getElevation: { duration: 700, easing: (t: number) => 1 - Math.pow(1 - t, 3) },
-        getFillColor: { duration: 700 },
+        getElevation: { duration: TUNE.elevationTransitionMs, easing: (t: number) => 1 - Math.pow(1 - t, 3) },
+        getFillColor: { duration: TUNE.colorTransitionMs },
       },
     });
   }
@@ -1532,14 +1547,14 @@ async function main(): Promise<void> {
       data.push({ position: centroid, count, label: resolved.label, formalLabel: resolved.formalLabel, countsKey: resolved.countsKey });
     }
 
-    const MAX_RADIUS = 2000;
-    const MIN_RADIUS = 200;
+    const MAX_RADIUS = TUNE.circleMaxRadius;
+    const MIN_RADIUS = TUNE.circleMinRadius;
 
     return new ScatterplotLayer({
       id: "circle-layer",
       data,
       pickable: true,
-      opacity: 0.8,
+      opacity: TUNE.circleOpacity,
       stroked: true,
       filled: true,
       getPosition: (d: CircleDataPoint) => d.position,
@@ -1552,12 +1567,12 @@ async function main(): Promise<void> {
       lineWidthMinPixels: 1,
       radiusUnits: "meters" as const,
       updateTriggers: {
-        getRadius: [month, unit, categoryTrigger()],
+        getRadius: [month, unit, categoryTrigger(), MIN_RADIUS, MAX_RADIUS],
         getFillColor: [month, unit, categoryTrigger(), currentThemeName],
       },
       transitions: scrubDragging ? undefined : {
-        getRadius: { duration: 800, easing: (t: number) => t < 1 ? 1 - Math.pow(1 - t, 4) : 1 },
-        getFillColor: { duration: 700 },
+        getRadius: { duration: TUNE.radiusTransitionMs, easing: (t: number) => t < 1 ? 1 - Math.pow(1 - t, 4) : 1 },
+        getFillColor: { duration: TUNE.colorTransitionMs },
       },
     });
   }
@@ -2565,6 +2580,22 @@ async function main(): Promise<void> {
 
   window.addEventListener("touchend", endScrub);
   window.addEventListener("touchcancel", endScrub);
+
+  // --- Dev-only tweak panel (lil-gui) ---
+  // import.meta.env.DEV is statically false in production builds, so this
+  // branch and the lil-gui chunk are left out of the bundle entirely.
+  // In dev the panel mounts collapsed; add ?debug to the URL to open it.
+  if (import.meta.env.DEV) {
+    void import("./debug-panel").then(({ mountDebugPanel }) => {
+      mountDebugPanel({
+        tune: TUNE,
+        refresh: updateLayers,
+        effects: effectsSystem,
+        deck,
+        open: new URLSearchParams(window.location.search).has("debug"),
+      });
+    });
+  }
 
   // --- Global keyboard shortcuts ---
   document.addEventListener("keydown", (e: KeyboardEvent) => {
