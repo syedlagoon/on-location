@@ -2,10 +2,22 @@
 // Run with: npm run boundaries
 //
 // Idempotent — skips any file that already exists on disk.
+//
+// Fresh downloads are simplified with mapshaper before they are saved. The raw
+// exports carry ~97k (CD) and ~80k (zip) vertices; every month step refills
+// per-vertex elevation and colour for the extruded layer, so vertex count is
+// directly frame cost. 15% retention with keep-shapes (no feature or island is
+// dropped; shared borders stay topologically matched) keeps piers and
+// shorelines recognisable at the maximum zoom, cutting vertices ~6x.
+// Coordinates are rounded to 5 decimals (~1 m).
 
-import { access, writeFile, mkdir } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { access, writeFile, mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+const MAPSHAPER = "mapshaper@0.6.121";
+const SIMPLIFY_ARGS = ["-simplify", "15%", "keep-shapes", "-o", "precision=0.00001", "format=geojson"];
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = join(THIS_DIR, "..", "public", "data");
@@ -54,7 +66,11 @@ async function main(): Promise<void> {
     }
 
     const text = await res.text();
-    await writeFile(dest, text);
+    const rawPath = `${dest}.raw`;
+    await writeFile(rawPath, text);
+    console.log(`  Simplifying ${boundary.file}…`);
+    execFileSync("npx", ["--yes", MAPSHAPER, rawPath, ...SIMPLIFY_ARGS, dest], { stdio: "inherit" });
+    await rm(rawPath);
     console.log(`  ✓ Saved ${dest}`);
   }
 

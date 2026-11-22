@@ -49,7 +49,7 @@ Update this section as scripts are created.
 - `npm run dev` — local dev server
 - `npm run build` — production build
 - `npm run data` — run the data pipeline; regenerates `public/data/counts.json`
-- `npm run boundaries` — download boundary GeoJSON files (idempotent, skips existing)
+- `npm run boundaries` — download boundary GeoJSON files and simplify them with mapshaper (15%, keep-shapes, 5-decimal coords; via pinned `npx`). Idempotent, skips existing. Keep boundaries simplified: vertex count is per-frame cost when the month changes
 
 ## Data pipeline notes
 
