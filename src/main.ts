@@ -651,6 +651,10 @@ async function main(): Promise<void> {
 
   const { min, max } = counts.metadata.dateRange;
   const months = generateMonths(min, max);
+  // Month labels are formatted once; Intl date formatting is slow enough to
+  // show up when the timeline and detail panel re-render on every month step.
+  const monthLabels = new Map(months.map((m) => [m, formatMonth(m)]));
+  const monthLabel = (m: string): string => monthLabels.get(m) ?? formatMonth(m);
   let blocksData: BlocksData | null = null;
 
   // --- Permalink: hash-based URL state ---
@@ -1049,7 +1053,7 @@ async function main(): Promise<void> {
 
   const timelineLabel = document.createElement("div");
   timelineLabel.id = "timeline-label";
-  timelineLabel.textContent = formatMonth(currentMonth);
+  timelineLabel.textContent = monthLabel(currentMonth);
   timelineLabel.setAttribute("aria-live", "polite");
   timelineLabel.setAttribute("aria-atomic", "true");
 
@@ -1132,7 +1136,7 @@ async function main(): Promise<void> {
       notchElements[i].style.transform = `scaleY(${scale})`;
       // Inverse scale used by tooltip to counter the parent's scaleY
       notchElements[i].style.setProperty("--notch-scale-inv", String(1 / scale));
-      notchTooltips[i].textContent = `${formatMonth(months[i])}: ${totals[i]}`;
+      notchTooltips[i].textContent = `${monthLabel(months[i])}: ${totals[i]}`;
     }
   }
 
@@ -1162,7 +1166,7 @@ async function main(): Promise<void> {
     for (let i = 0; i < notchElements.length; i++) {
       notchElements[i].classList.toggle("notch-active", i === currentMonthIdx);
     }
-    timelineLabel.textContent = formatMonth(currentMonth);
+    timelineLabel.textContent = monthLabel(currentMonth);
     timelineTrack.setAttribute("aria-valuenow", String(currentMonthIdx));
   }
 
@@ -1801,7 +1805,7 @@ async function main(): Promise<void> {
       }
 
       return {
-        html: `<strong>${label}</strong><br/><span class="tooltip-count">${count}</span> shoots &middot; ${formatMonth(currentMonth)}`,
+        html: `<strong>${label}</strong><br/><span class="tooltip-count">${count}</span> shoots &middot; ${monthLabel(currentMonth)}`,
       };
     },
     onClick: ({ object }: { object?: AreaFeature | CircleDataPoint | CuratedLocation | DiaryPinData }) => {
@@ -1910,18 +1914,10 @@ async function main(): Promise<void> {
 
   let detailAreaFormalLabel: string | null = null;
 
-  function openDetail(countsKey: string, label: string, formalLabel: string, _centroid: [number, number]): void {
-    // Track whether this is a refresh (panel already open) vs first open.
-    // When refreshing, suppress the entrance animation to avoid flickering.
-    const isRefresh = detailOpen && detailPanel.classList.contains("open");
-
-    detailAreaKey = countsKey;
-    detailAreaLabel = label;
-    detailAreaFormalLabel = formalLabel;
-    detailOpen = true;
-
-    // Build panel content
-    const countsMap = computeFilteredCounts(currentUnit, activeCategories);
+  /** Current-month figures for an area's detail panel. */
+  function detailMonthStats(countsMap: Record<string, Record<string, number>>, countsKey: string): {
+    currentCount: number; rank: number; totalAreas: number; trendChar: string; trendClass: string;
+  } {
     const areaCounts = countsMap[countsKey] ?? {};
     const currentCount = areaCounts[currentMonth] ?? 0;
 
@@ -1934,19 +1930,18 @@ async function main(): Promise<void> {
     const rank = allCounts.findIndex((a) => a.key === countsKey) + 1;
     const totalAreas = allCounts.length;
 
-    // Top 3 months for this area
-    const monthEntries = Object.entries(areaCounts)
-      .map(([m, c]) => ({ month: m, count: c }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 3);
-
     // Month-over-month trend
     const monthIdx = months.indexOf(currentMonth);
     const prevCount = monthIdx > 0 ? (areaCounts[months[monthIdx - 1]] ?? 0) : 0;
     const trendChar = currentCount > prevCount ? "\u2191" : currentCount < prevCount ? "\u2193" : "\u2192";
     const trendClass = currentCount > prevCount ? "trend-up" : currentCount < prevCount ? "trend-down" : "trend-flat";
+    return { currentCount, rank, totalAreas, trendChar, trendClass };
+  }
 
-    // Sparkline for this area across all months
+  /** Sparkline geometry for an area across all months, plus the current-month marker. */
+  function detailSparkline(areaCounts: Record<string, number>): {
+    sparkW: number; sparkH: number; linePath: string; areaPath: string; cx: number; cy: number;
+  } {
     const areaTotals = months.map((m) => areaCounts[m] ?? 0);
     const areaMax = Math.max(...areaTotals, 1);
     const sparkW = 280;
@@ -1962,6 +1957,57 @@ async function main(): Promise<void> {
     const ci = months.indexOf(currentMonth);
     const cx = ci >= 0 ? pts[ci].x : 0;
     const cy = ci >= 0 ? pts[ci].y : 0;
+    return { sparkW, sparkH, linePath, areaPath, cx, cy };
+  }
+
+  /** Mid-drag refresh of an open area panel: patch the month-dependent
+   *  figures in place. The full render (top months, films) runs on mouseup. */
+  function refreshDetailMonth(countsKey: string): void {
+    const countsMap = computeFilteredCounts(currentUnit, activeCategories);
+    const { currentCount, rank, trendChar, trendClass } = detailMonthStats(countsMap, countsKey);
+    const { cx, cy } = detailSparkline(countsMap[countsKey] ?? {});
+    const q = (name: string) => detailPanel.querySelector<HTMLElement | SVGElement>(`[data-detail="${name}"]`);
+    const countEl = q("count");
+    const monthEl = q("month");
+    const trendEl = q("trend");
+    const rankEl = q("rank");
+    const marker = q("marker");
+    if (!countEl || !monthEl || !trendEl || !rankEl || !marker) {
+      // Panel isn't showing an area (e.g. a location pin): nothing to patch.
+      return;
+    }
+    countEl.textContent = String(currentCount);
+    monthEl.textContent = monthLabel(currentMonth);
+    trendEl.textContent = trendChar;
+    trendEl.setAttribute("class", trendClass);
+    rankEl.textContent = `#${rank}`;
+    marker.setAttribute("cx", String(cx));
+    marker.setAttribute("cy", String(cy));
+  }
+
+  function openDetail(countsKey: string, label: string, formalLabel: string, _centroid: [number, number]): void {
+    // Track whether this is a refresh (panel already open) vs first open.
+    // When refreshing, suppress the entrance animation to avoid flickering.
+    const isRefresh = detailOpen && detailPanel.classList.contains("open");
+
+    detailAreaKey = countsKey;
+    detailAreaLabel = label;
+    detailAreaFormalLabel = formalLabel;
+    detailOpen = true;
+
+    // Build panel content
+    const countsMap = computeFilteredCounts(currentUnit, activeCategories);
+    const areaCounts = countsMap[countsKey] ?? {};
+    const { currentCount, rank, totalAreas, trendChar, trendClass } = detailMonthStats(countsMap, countsKey);
+
+    // Top 3 months for this area
+    const monthEntries = Object.entries(areaCounts)
+      .map(([m, c]) => ({ month: m, count: c }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 3);
+
+    // Sparkline for this area across all months
+    const { sparkW, sparkH, linePath, areaPath, cx, cy } = detailSparkline(areaCounts);
 
     // Build "Notable films" section if locations data has films matching this area
     let notableFilmsHtml = "";
@@ -2011,11 +2057,11 @@ async function main(): Promise<void> {
       <h2>${escapeHtml(label)}</h2>
       ${formalSubtitle}
       <div class="detail-stat">
-        <span class="detail-big">${currentCount}</span>
-        <span class="detail-label">shoots in ${formatMonth(currentMonth)} <span class="${trendClass}">${trendChar}</span></span>
+        <span class="detail-big" data-detail="count">${currentCount}</span>
+        <span class="detail-label">shoots in <span data-detail="month">${monthLabel(currentMonth)}</span> <span data-detail="trend" class="${trendClass}">${trendChar}</span></span>
       </div>
       <div class="detail-stat">
-        <span class="detail-rank">#${rank}</span>
+        <span class="detail-rank" data-detail="rank">#${rank}</span>
         <span class="detail-label">of ${totalAreas} areas this month</span>
       </div>
       <div class="detail-section">
@@ -2030,14 +2076,14 @@ async function main(): Promise<void> {
             </defs>
             <path d="${areaPath}" fill="url(#spark-fill)"/>
             <path d="${linePath}" fill="none" stroke="#ffc83c" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="${cx}" cy="${cy}" r="4" fill="#0a0a0a" stroke="#ffc83c" stroke-width="2"/>
+            <circle data-detail="marker" cx="${cx}" cy="${cy}" r="4" fill="#0a0a0a" stroke="#ffc83c" stroke-width="2"/>
           </svg>
         </div>
       </div>
       <div class="detail-section">
         <h3>Top months</h3>
         <ul class="detail-top-months">
-          ${monthEntries.map((e) => `<li><span>${formatMonth(e.month)}</span><span style="font-family:var(--font-mono);color:var(--color-fg-muted)">${e.count}</span></li>`).join("")}
+          ${monthEntries.map((e) => `<li><span>${monthLabel(e.month)}</span><span style="font-family:var(--font-mono);color:var(--color-fg-muted)">${e.count}</span></li>`).join("")}
         </ul>
       </div>
       ${notableFilmsHtml}
@@ -2215,8 +2261,13 @@ async function main(): Promise<void> {
     }
     // Refresh detail panel if open — full re-render so sparkline, rank,
     // and top months all stay in sync with the current month.
+    // While dragging, only the month-dependent figures are patched in place.
     if (detailOpen && detailAreaKey && detailAreaLabel && detailAreaFormalLabel) {
-      openDetail(detailAreaKey, detailAreaLabel, detailAreaFormalLabel, [0, 0]);
+      if (scrubDragging) {
+        refreshDetailMonth(detailAreaKey);
+      } else {
+        openDetail(detailAreaKey, detailAreaLabel, detailAreaFormalLabel, [0, 0]);
+      }
     }
 
     const layers: (GeoJsonLayer | ScatterplotLayer)[] = buildVisualizationLayers(currentMonth, currentUnit, countsMap);
