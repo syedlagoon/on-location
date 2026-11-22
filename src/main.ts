@@ -762,6 +762,13 @@ async function main(): Promise<void> {
   let showLocations = hashState.showLocations;
   let currentDecade: number | null = hashState.decade;
   let diaryMode = false;
+  // True while the user is dragging the timeline across months. Layer
+  // transitions are switched off for the drag: restarting them every step
+  // makes deck.gl read the per-vertex buffers back from the GPU each time.
+  // Clicks, arrow keys and the final mouseup still animate.
+  let scrubDragging = false;
+  /** Memo for computeFilteredCounts, keyed by unit + sorted category list. */
+  const filteredCountsCache = new Map<string, Record<string, Record<string, number>>>();
 
   /** Serialize current state to the URL hash via replaceState (no history entry). */
   function updateHash(): void {
@@ -1057,15 +1064,23 @@ async function main(): Promise<void> {
 
   const notchElements: HTMLDivElement[] = [];
 
+  /** City-wide totals per month, cached per unit + category selection
+   *  (the drag handler reads these on every pointer move). */
+  const monthTotalsCache = new Map<string, number[]>();
   function computeMonthTotals(): number[] {
+    const key = `${currentUnit}|${categoryTrigger()}`;
+    const cached = monthTotalsCache.get(key);
+    if (cached) return cached;
     const countsMap = computeFilteredCounts(currentUnit, activeCategories);
-    return months.map((m) => {
+    const totals = months.map((m) => {
       let sum = 0;
       for (const areaCounts of Object.values(countsMap)) {
         sum += areaCounts[m] ?? 0;
       }
       return sum;
     });
+    monthTotalsCache.set(key, totals);
+    return totals;
   }
 
   /** Tooltip elements paired with notch elements, for in-place text updates. */
@@ -1387,6 +1402,11 @@ async function main(): Promise<void> {
     if (categories === null) {
       return unit === "cd" ? counts.byCommunityDistrict : counts.byZip;
     }
+    // Merged maps are cached per unit + category set; counts never change
+    // after load, and this runs on every month step.
+    const cacheKey = `${unit}|${[...categories].sort().join(",")}`;
+    const cached = filteredCountsCache.get(cacheKey);
+    if (cached) return cached;
     const source = unit === "cd"
       ? counts.byCategory.byCommunityDistrict
       : counts.byCategory.byZip;
@@ -1401,6 +1421,7 @@ async function main(): Promise<void> {
         }
       }
     }
+    filteredCountsCache.set(cacheKey, result);
     return result;
   }
 
@@ -1484,7 +1505,9 @@ async function main(): Promise<void> {
         getElevation: [month, unit, catTrigger],
         getFillColor: [month, unit, catTrigger, currentThemeName],
       },
-      transitions: {
+      // No transitions mid-drag (see scrubDragging): for extruded polygons
+      // each restarted transition forces a synchronous GPU readback.
+      transitions: scrubDragging ? undefined : {
         getElevation: { duration: 700, easing: (t: number) => 1 - Math.pow(1 - t, 3) },
         getFillColor: { duration: 700 },
       },
@@ -1528,7 +1551,7 @@ async function main(): Promise<void> {
         getRadius: [month, unit, categoryTrigger()],
         getFillColor: [month, unit, categoryTrigger(), currentThemeName],
       },
-      transitions: {
+      transitions: scrubDragging ? undefined : {
         getRadius: { duration: 800, easing: (t: number) => t < 1 ? 1 - Math.pow(1 - t, 4) : 1 },
         getFillColor: { duration: 700 },
       },
@@ -2403,7 +2426,28 @@ async function main(): Promise<void> {
     return rawIndex + pull;
   }
 
-  function scrubToPosition(clientX: number): void {
+  // Month changes from the pointer are coalesced into one update per frame:
+  // mousemove can fire several times between frames, and each updateLayers()
+  // rebuilds layers and touches the DOM.
+  let pendingScrubIdx: number | null = null;
+  let scrubRaf = 0;
+
+  function flushScrub(): void {
+    if (scrubRaf) {
+      cancelAnimationFrame(scrubRaf);
+      scrubRaf = 0;
+    }
+    if (pendingScrubIdx === null) return;
+    const idx = pendingScrubIdx;
+    pendingScrubIdx = null;
+    if (idx === currentMonthIdx) return;
+    currentMonthIdx = idx;
+    currentMonth = months[currentMonthIdx];
+    updateLayers();
+  }
+
+  /** @param fromMove true for pointer moves during a drag (not the initial press). */
+  function scrubToPosition(clientX: number, fromMove: boolean): void {
     const rect = timelineTrack.getBoundingClientRect();
     const rawRatio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     const rawIndex = rawRatio * (months.length - 1);
@@ -2412,42 +2456,57 @@ async function main(): Promise<void> {
     const snapped = Math.round(applyMagneticPull(rawIndex, totals));
     const clampedIdx = Math.max(0, Math.min(months.length - 1, snapped));
 
-    if (clampedIdx !== currentMonthIdx) {
-      currentMonthIdx = clampedIdx;
-      currentMonth = months[currentMonthIdx];
+    const target = pendingScrubIdx ?? currentMonthIdx;
+    if (clampedIdx === target) return;
+    // A move that changes the month makes this a drag: the bars follow the
+    // pointer without easing. A plain click on the track still animates.
+    if (fromMove) scrubDragging = true;
+    pendingScrubIdx = clampedIdx;
+    if (!scrubRaf) {
+      scrubRaf = requestAnimationFrame(() => {
+        scrubRaf = 0;
+        flushScrub();
+      });
+    }
+  }
+
+  function endScrub(): void {
+    if (!isScrubbing) return;
+    isScrubbing = false;
+    flushScrub();
+    if (scrubDragging) {
+      // Settle: transitions back on and a full detail-panel render.
+      scrubDragging = false;
       updateLayers();
     }
   }
 
   timelineTrack.addEventListener("mousedown", (e) => {
     isScrubbing = true;
-    scrubToPosition(e.clientX);
+    scrubToPosition(e.clientX, false);
     e.preventDefault(); // prevent text selection during drag
   });
 
   window.addEventListener("mousemove", (e) => {
     if (!isScrubbing) return;
-    scrubToPosition(e.clientX);
+    scrubToPosition(e.clientX, true);
   });
 
-  window.addEventListener("mouseup", () => {
-    isScrubbing = false;
-  });
+  window.addEventListener("mouseup", endScrub);
 
   // Touch support for mobile scrubbing
   timelineTrack.addEventListener("touchstart", (e) => {
     isScrubbing = true;
-    if (e.touches.length > 0) scrubToPosition(e.touches[0].clientX);
+    if (e.touches.length > 0) scrubToPosition(e.touches[0].clientX, false);
   }, { passive: true });
 
   window.addEventListener("touchmove", (e) => {
     if (!isScrubbing) return;
-    if (e.touches.length > 0) scrubToPosition(e.touches[0].clientX);
+    if (e.touches.length > 0) scrubToPosition(e.touches[0].clientX, true);
   }, { passive: true });
 
-  window.addEventListener("touchend", () => {
-    isScrubbing = false;
-  });
+  window.addEventListener("touchend", endScrub);
+  window.addEventListener("touchcancel", endScrub);
 
   // --- Global keyboard shortcuts ---
   document.addEventListener("keydown", (e: KeyboardEvent) => {
