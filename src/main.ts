@@ -1007,7 +1007,7 @@ async function main(): Promise<void> {
     if (currentDecade === null) allPill.classList.add("decade-active");
     allPill.addEventListener("click", () => {
       currentDecade = null;
-      effectsSystem.setDecadeGrade(null);
+      applyDecadeGrade(null);
       updateDecadePillStates();
       updateLayers();
     });
@@ -1022,7 +1022,7 @@ async function main(): Promise<void> {
       if (currentDecade === d) pill.classList.add("decade-active");
       pill.addEventListener("click", () => {
         currentDecade = currentDecade === d ? null : d;
-        effectsSystem.setDecadeGrade(currentDecade);
+        applyDecadeGrade(currentDecade);
         updateDecadePillStates();
         updateLayers();
       });
@@ -1750,11 +1750,18 @@ async function main(): Promise<void> {
   effectsSystem.setTheme(currentThemeName);
   document.documentElement.dataset.theme = currentThemeName;
 
+  /** Set the decade colour grade and hand Deck the resulting effects list
+   *  (grading passes are only present while a decade is selected). */
+  function applyDecadeGrade(decade: number | null): void {
+    effectsSystem.setDecadeGrade(decade);
+    deck.setProps({ effects: effectsSystem.getEffects() });
+  }
+
   const deck = new Deck({
     parent: document.querySelector<HTMLDivElement>("#app")!,
     initialViewState: heroSeen ? restoredViewState : HERO_VIEW_STATE,
     controller: boundedController,
-    effects: effectsSystem.effects,
+    effects: effectsSystem.getEffects(),
     onViewStateChange: <T extends MapViewState>({ viewState }: { viewState: T }) => {
       return clampViewState(viewState);
     },
@@ -2337,7 +2344,7 @@ async function main(): Promise<void> {
       landmarksExpandable!.classList.toggle("expanded", showLocations);
       if (!showLocations) {
         currentDecade = null;
-        effectsSystem.setDecadeGrade(null);
+        applyDecadeGrade(null);
         updateDecadePillStates();
         // Also turn off diary mode when landmarks are disabled
         if (diaryMode && diaryToggle) {

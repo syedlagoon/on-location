@@ -191,10 +191,14 @@ const NEUTRAL_GRADE: DecadeGrade = {
 // --- Public API ---
 
 export interface EffectsSystem {
-  /** Full effects array — pass directly to Deck's `effects` prop. */
-  effects: Effect[];
+  /** Active effects list for Deck's `effects` prop. Returns a new array
+   *  whenever the set of passes changes, so call it again after
+   *  setDecadeGrade and hand the result to deck.setProps. */
+  getEffects: () => Effect[];
   /** Update decade color grading. Pass null to reset to neutral. */
   setDecadeGrade: (decade: number | null) => void;
+  /** Dev tweak panel only: leave the named effects (by `id`) out of the list. */
+  setDisabled: (ids: ReadonlySet<string>) => void;
   /** Update lighting and post-processing effects for the given theme. */
   setTheme: (name: ThemeName) => void;
 }
@@ -260,22 +264,37 @@ export function createEffectsSystem(): EffectsSystem {
   // Order: lighting → bloom → chromatic aberration → grading → vignette.
   // Lighting first so 3D shading is computed before post-processing.
   // Vignette last so edge-darkening applies after everything else.
-  const effects: Effect[] = [
-    lightingEffect,
-    bloomEffect,
-    chromaticEffect,
-    hueSatEffect,
-    sepiaEffect,
-    contrastEffect,
-    noiseEffect,
-    vignetteEffect,
-  ];
+  // The four grading passes are only included while a decade grade is
+  // active: at neutral settings they are pass-through but each still costs
+  // a full-screen draw every frame.
+  let gradingActive = false;
+  let disabled: ReadonlySet<string> = new Set();
+  let cached: Effect[] | null = null;
+
+  function getEffects(): Effect[] {
+    if (cached) return cached;
+    const list: Effect[] = [lightingEffect, bloomEffect, chromaticEffect];
+    if (gradingActive) list.push(hueSatEffect, sepiaEffect, contrastEffect, noiseEffect);
+    list.push(vignetteEffect);
+    cached = list.filter((e) => !disabled.has(e.id));
+    return cached;
+  }
+
+  function setDisabled(ids: ReadonlySet<string>): void {
+    disabled = new Set(ids);
+    cached = null;
+  }
 
   function setDecadeGrade(decade: number | null): void {
     const grade =
       decade !== null
         ? DECADE_GRADES[decade] ?? NEUTRAL_GRADE
         : NEUTRAL_GRADE;
+    const nextActive = grade !== NEUTRAL_GRADE;
+    if (nextActive !== gradingActive) {
+      gradingActive = nextActive;
+      cached = null;
+    }
     hueSatEffect.setProps({ hue: grade.hue, saturation: grade.saturation });
     sepiaEffect.setProps({ amount: grade.sepia });
     contrastEffect.setProps({
@@ -306,5 +325,5 @@ export function createEffectsSystem(): EffectsSystem {
     fillLight.intensity = palette.lighting.fillIntensity;
   }
 
-  return { effects, setDecadeGrade, setTheme };
+  return { getEffects, setDecadeGrade, setDisabled, setTheme };
 }
