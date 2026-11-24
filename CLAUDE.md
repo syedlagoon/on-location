@@ -10,6 +10,8 @@ Guidance for Claude Code working in this repository. Read `SPEC.md` before start
 ## Build & Quality
 
 - After implementing UI changes, always run the build/lint step before reporting completion. Fix any ESLint errors or build failures before committing. Common issues: missing closing tags, effect-based state updates, ref-during-render.
+- Don't claim a visual/UI change is "done" or "working" without actually loading the viz (dev server or a screenshot) and looking at it. Evidence before "done" — no verification-by-assertion.
+- Never run headless Chrome against my default browser profile, and never `pkill`/`kill` Chrome or any browser I have open. Use an isolated/dedicated profile so my live window is never touched.
 
 ## Project Context
 
@@ -24,7 +26,7 @@ Guidance for Claude Code working in this repository. Read `SPEC.md` before start
 On Location — an interactive deck.gl visualization of NYC film-permit activity over time. A stylized map of New York City where areas extrude into isometric bars sized by the number of film/TV shoots, with a month slider that animates the bars. See `SPEC.md` for full scope, goals, and non-goals.
 
 - **GitHub repo**: `git@github.com:syedlagoon/on-location.git`
-- **Local folder**: `neighborhood-films` (does not match the repo name — do not guess the remote name from the directory)
+- **Local folder**: `on-location` (an older clone named `neighborhood-films` was retired to `Projects/_archive/` on 2026-11-23)
 
 ## Stack
 
