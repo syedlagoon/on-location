@@ -1214,6 +1214,15 @@ body {
   text-transform: uppercase;
 }
 
+/* Shown in place of "Loading" when the map data cannot be fetched. */
+.hero-error {
+  font-size: var(--text-body);
+  color: var(--color-fg-muted);
+  margin-top: var(--space-3xl);
+  padding: 0 var(--space-xl);
+  text-align: center;
+}
+
 .hero-loading::after {
   content: '';
   display: inline-block;

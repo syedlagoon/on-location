@@ -491,8 +491,14 @@ export type Tunables = typeof TUNE;
 // --- Theme state ---
 // Initialized from localStorage (or defaults to "night").
 // Updated via applyTheme() which also sets CSS data-theme and rebuilds layers.
-let currentThemeName: ThemeName =
-  (localStorage.getItem("theme") as ThemeName | null) === "day" ? "day" : "night";
+
+/** Saved theme, or null when nothing is saved or the browser blocks storage
+ *  (private modes and strict privacy settings make any access throw). */
+function readStoredTheme(): string | null {
+  try { return localStorage.getItem("theme"); } catch { return null; }
+}
+
+let currentThemeName: ThemeName = readStoredTheme() === "day" ? "day" : "night";
 let currentTheme: ThemePalette = THEMES[currentThemeName];
 
 // --- Helpers ---
@@ -631,7 +637,7 @@ function computeCentroid(geometry: Polygon | MultiPolygon): [number, number] {
 const BASE = import.meta.env.BASE_URL;
 
 async function main(): Promise<void> {
-  const [counts, cdBoundaries, zipBoundaries, captions, locationsData, diaryData] = await Promise.all([
+  const loaded = await Promise.all([
     fetch(`${BASE}data/counts.json`).then((r) => {
       if (!r.ok) throw new Error(`Failed to load counts.json (${r.status})`);
       return r.json() as Promise<CountsData>;
@@ -653,7 +659,16 @@ async function main(): Promise<void> {
     fetch(`${BASE}data/diary.json`)
       .then((r) => r.ok ? r.json() as Promise<DiaryData> : null)
       .catch(() => null),
-  ]);
+  ]).catch((err: unknown) => {
+    console.error("Map data failed to load:", err);
+    return null;
+  });
+  // Counts and both boundary files are required; without them there is no map.
+  if (!loaded) {
+    showLoadError();
+    return;
+  }
+  const [counts, cdBoundaries, zipBoundaries, captions, locationsData, diaryData] = loaded;
 
   // --- Diary lookup maps ---
   // Map locationId -> DiaryMatch[] for O(1) access when rendering location details.
@@ -2344,7 +2359,7 @@ async function main(): Promise<void> {
     currentTheme = THEMES[name];
     document.documentElement.dataset.theme = name;
     effectsSystem.setTheme(name);
-    localStorage.setItem("theme", name);
+    try { localStorage.setItem("theme", name); } catch { /* storage blocked: theme lasts for this visit */ }
     updateLayers();
   }
 
@@ -2660,6 +2675,25 @@ let onHeroSkip: (() => void) | null = null;
 
 const hero = document.createElement("div");
 hero.id = "hero";
+let heroRemoveTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Replace the intro's "Loading" line with a plain failure message. The intro
+ *  may never have been added (returning visit) or may be fading out after an
+ *  early click, so it is put back on screen first. */
+function showLoadError(): void {
+  heroDismissed = true; // a click or key press must not dismiss the message
+  clearTimeout(heroRemoveTimer);
+  hero.classList.remove("hero-fade");
+  let line = hero.querySelector<HTMLElement>(".hero-loading");
+  if (!line) {
+    line = document.createElement("p");
+    hero.appendChild(line);
+  }
+  line.className = "hero-error";
+  line.setAttribute("role", "alert");
+  line.textContent = "The map data could not be loaded. Please reload the page.";
+  if (!hero.isConnected) document.body.appendChild(hero);
+}
 
 if (!heroSeen) {
   hero.innerHTML = `
@@ -2676,7 +2710,7 @@ if (!heroSeen) {
     heroDismissed = true;
     try { sessionStorage.setItem("heroShown", "1"); } catch { /* sandboxed */ }
     hero.classList.add("hero-fade");
-    setTimeout(() => hero.remove(), 800);
+    heroRemoveTimer = setTimeout(() => hero.remove(), 800);
     hero.removeEventListener("click", skipHero);
     document.removeEventListener("keydown", skipHero);
     // Trigger pull-back if deck is ready
