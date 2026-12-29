@@ -15,7 +15,7 @@ The landmarks layer uses a separate list of filming locations (`public/data/loca
 - `index.html`: the single page that loads the app.
 - `src/`: the front end. `main.ts` is the app, `effects.ts` the post-processing passes, `theme.ts` the day and night palettes, `style.css` the design tokens and styles, `debug-panel.ts` a tweak panel that only loads in the dev server.
 - `scripts/`: the data scripts, run by hand (see below).
-- `public/data/`: the generated data the site reads: permit counts, community district and zip code boundaries, and the landmarks and diary files.
+- `public/data/`: the generated data the site reads: permit counts, community district and zip code boundaries, and the landmarks file.
 - `.github/workflows/deploy.yml`: builds the site and deploys it to GitHub Pages on every push to `main`.
 - `SPEC.md`, `DESIGN.md`, `PLAN-v1.5.md`, `SETUP.md`, `CLAUDE.md`: project docs (see the end).
 
@@ -49,10 +49,11 @@ Things to know:
 
 - `captions.json` and `blocks.json` are not committed. They exist only after you run those scripts.
 - `package.json` also lists `curate-locations`, `enrich-locations` and `diary` scripts, but the files they point to are not in this repo, so those three commands will not run.
+- The Letterboxd diary layer has been removed from the site. `public/data/diary.json` is git-ignored so that a regenerated copy cannot be committed and deployed.
 
 ## Docs
 
-- `SPEC.md`: scope, goals and non-goals. Written before the build; the code has since gone further in places (for example the landmarks and diary layers).
+- `SPEC.md`: scope, goals and non-goals. Written before the build; the code has since gone further in places (for example the landmarks layer).
 - `DESIGN.md`: design tokens, themes and the decisions log.
 - `PLAN-v1.5.md`: the phase-by-phase plan for the features after v1.
 - `SETUP.md`: first-time setup checklist.

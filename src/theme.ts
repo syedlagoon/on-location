@@ -15,8 +15,6 @@ export interface ThemePalette {
   baseFill: [number, number, number, number];
   baseLine_cd: [number, number, number, number];
   baseLine_zip: [number, number, number, number];
-  baseDimmed: [number, number, number, number]; // diary mode dimmed fill
-  baseDimmedLine: [number, number, number, number]; // diary mode dimmed stroke
 
   // Data bars
   colorStops: [number, [number, number, number]][];
@@ -50,8 +48,6 @@ const NIGHT: ThemePalette = {
   baseFill: [12, 12, 28, 180],
   baseLine_cd: [255, 255, 255, 38],
   baseLine_zip: [255, 255, 255, 25],
-  baseDimmed: [8, 8, 16, 160],
-  baseDimmedLine: [255, 255, 255, 15],
 
   colorStops: [
     [0.0, [80, 50, 110]],
@@ -94,8 +90,6 @@ const DAY: ThemePalette = {
   baseFill: [212, 208, 198, 255],
   baseLine_cd: [140, 130, 115, 140],
   baseLine_zip: [160, 152, 138, 80],
-  baseDimmed: [200, 196, 188, 210],
-  baseDimmedLine: [140, 130, 115, 40],
 
   colorStops: [
     [0.0, [20, 70, 120]],     // rich blue

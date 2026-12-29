@@ -61,7 +61,7 @@ vec4 chromaticAberration_sampleColor(sampler2D source, vec2 texSize, vec2 texCoo
  *
  * Not physically accurate (true bloom needs multi-pass Gaussian, coming in
  * luma.gl v10) but visually effective for data-viz where the bright amber
- * bars and green diary pins should glow against the dark map.
+ * bars should glow against the dark map.
  */
 const bloomModule = {
   name: "bloom",

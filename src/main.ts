@@ -108,28 +108,6 @@ interface LocationsData {
   locations: CuratedLocation[];
 }
 
-interface DiaryMatch {
-  filmTitle: string;
-  filmYear: number | null;
-  rating: number | null;
-  watchedDate: string | null;
-  letterboxdUrl: string;
-  locationIds: string[];
-}
-
-interface DiaryData {
-  metadata: { user: string; matchedFilms: number; matchedLocations: number };
-  matches: DiaryMatch[];
-}
-
-interface DiaryPinData {
-  position: [number, number];
-  locationId: string;
-  name: string;
-  filmLabel: string;
-  location: CuratedLocation;
-}
-
 
 // --- Constants ---
 
@@ -567,20 +545,6 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** Convert a 0.5–5.0 rating to Unicode stars: full ★ for whole, ½ for remainder. */
-function renderStars(rating: number): string {
-  const full = Math.floor(rating);
-  const hasHalf = rating - full >= 0.5;
-  return "\u2605".repeat(full) + (hasHalf ? "\u00BD" : "");
-}
-
-/** Format "YYYY-MM-DD" → "Mar 15, 2024" style label. */
-function formatDate(dateStr: string): string {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-}
-
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -656,9 +620,6 @@ async function main(): Promise<void> {
     fetch(`${BASE}data/locations.json`)
       .then((r) => r.ok ? r.json() as Promise<LocationsData> : null)
       .catch(() => null),
-    fetch(`${BASE}data/diary.json`)
-      .then((r) => r.ok ? r.json() as Promise<DiaryData> : null)
-      .catch(() => null),
   ]).catch((err: unknown) => {
     console.error("Map data failed to load:", err);
     return null;
@@ -668,28 +629,7 @@ async function main(): Promise<void> {
     showLoadError();
     return;
   }
-  const [counts, cdBoundaries, zipBoundaries, captions, locationsData, diaryData] = loaded;
-
-  // --- Diary lookup maps ---
-  // Map locationId -> DiaryMatch[] for O(1) access when rendering location details.
-  // Set of matched locationIds for fast pin highlighting.
-  const diaryByLocation = new Map<string, DiaryMatch[]>();
-  const matchedLocationIds = new Set<string>();
-  // Map normalized film title -> DiaryMatch for inline badges in area detail panels.
-  const diaryByTitle = new Map<string, DiaryMatch>();
-
-  if (diaryData && diaryData.matches.length > 0) {
-    for (const match of diaryData.matches) {
-      for (const locId of match.locationIds) {
-        matchedLocationIds.add(locId);
-        if (!diaryByLocation.has(locId)) diaryByLocation.set(locId, []);
-        diaryByLocation.get(locId)!.push(match);
-      }
-      // Key by normalized title+year for area detail matching
-      const normKey = `${match.filmTitle.toLowerCase().trim()}::${match.filmYear ?? "?"}`;
-      if (!diaryByTitle.has(normKey)) diaryByTitle.set(normKey, match);
-    }
-  }
+  const [counts, cdBoundaries, zipBoundaries, captions, locationsData] = loaded;
 
   const { min, max } = counts.metadata.dateRange;
   const months = generateMonths(min, max);
@@ -807,7 +747,6 @@ async function main(): Promise<void> {
   let currentMonthIdx = hashState.monthIdx;
   let showLocations = hashState.showLocations;
   let currentDecade: number | null = hashState.decade;
-  let diaryMode = false;
   // True while the user is dragging the timeline across months. Layer
   // transitions are switched off for the drag: restarting them every step
   // makes deck.gl read the per-vertex buffers back from the GPU each time.
@@ -1004,23 +943,6 @@ async function main(): Promise<void> {
     landmarksToggle.setAttribute("aria-controls", "landmarks-expandable");
   }
 
-  // --- Diary toggle row (only shown when diary has matches) ---
-  let diaryRow: HTMLDivElement | null = null;
-  let diaryToggle: HTMLButtonElement | null = null;
-  const hasDiaryData = diaryData !== null && diaryData.matches.length > 0;
-
-  if (hasDiaryData) {
-    const result = createToolbarRow(
-      "Diary",
-      "Films you\u2019ve watched",
-      "Off",
-      "Toggle diary mode",
-    );
-    diaryRow = result.row;
-    diaryToggle = result.toggle;
-    diaryRow.classList.add("toolbar-row-diary");
-  }
-
   // --- Theme toggle row ---
   const { row: themeRow, toggle: themeToggle } = createToolbarRow(
     "Theme",
@@ -1040,10 +962,6 @@ async function main(): Promise<void> {
   toolbar.append(themeRow, unitRow, vizRow, typeRow, typeExpandable);
   if (landmarksRow && landmarksExpandable) {
     toolbar.append(landmarksRow, landmarksExpandable);
-    // Diary is a sub-section of landmarks, inside the expandable
-    if (diaryRow) {
-      landmarksExpandable.appendChild(diaryRow);
-    }
   }
   document.body.appendChild(toolbar);
 
@@ -1225,11 +1143,8 @@ async function main(): Promise<void> {
   // --- Title overlay ---
   const titleOverlay = document.createElement("div");
   titleOverlay.id = "title-overlay";
-  const diaryCountHtml = diaryData && diaryData.matches.length > 0
-    ? `<div class="diary-count">\uD83C\uDFAC ${diaryData.matches.length} ${diaryData.matches.length === 1 ? "film" : "films"} you've watched ${diaryData.matches.length === 1 ? "was" : "were"} shot in NYC</div>`
-    : "";
   titleOverlay.innerHTML =
-    `<h1>On Location</h1><span class="title-accent"></span><p>New York City&#x27;s filming landscape, mapped</p>${diaryCountHtml}`;
+    `<h1>On Location</h1><span class="title-accent"></span><p>New York City&#x27;s filming landscape, mapped</p>`;
   document.body.appendChild(titleOverlay);
 
   // --- Caption ---
@@ -1271,28 +1186,6 @@ async function main(): Promise<void> {
   controlHint.id = "control-hint";
   controlHint.textContent = "Right-drag to rotate · Ctrl-drag to pitch · Scroll to zoom";
   document.body.appendChild(controlHint);
-
-  // --- Diary stats card (replaces timeline when diary mode is active) ---
-  const diaryStatsCard = document.createElement("div");
-  diaryStatsCard.id = "diary-stats-card";
-  diaryStatsCard.setAttribute("role", "region");
-  diaryStatsCard.setAttribute("aria-label", "Your NYC film diary");
-
-  if (hasDiaryData && diaryData) {
-    const sortedMatches = [...diaryData.matches].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
-    const totalLocations = matchedLocationIds.size;
-    const filmListHtml = sortedMatches.map((m) => {
-      const starsHtml = m.rating !== null ? renderStars(m.rating) : "";
-      const yearHtml = m.filmYear !== null ? ` <span class="diary-stats-year">(${m.filmYear})</span>` : "";
-      return `<div class="diary-stats-film" data-film-title="${escapeHtml(m.filmTitle)}">${starsHtml ? `<span class="diary-stats-stars">${starsHtml}</span>` : ""}<span class="diary-stats-title">${escapeHtml(m.filmTitle)}${yearHtml}</span></div>`;
-    }).join("");
-    diaryStatsCard.innerHTML = `
-      <div class="diary-stats-header">YOUR NYC FILM MAP</div>
-      <div class="diary-stats-summary">${sortedMatches.length} films \u00B7 ${totalLocations} locations</div>
-      <div class="diary-stats-list">${filmListHtml}</div>
-    `;
-  }
-  document.body.appendChild(diaryStatsCard);
 
   // --- Category filter pills (inside toolbar "Type" expandable) ---
   /** Update the type chevron label to reflect current selection. */
@@ -1679,7 +1572,6 @@ async function main(): Promise<void> {
 
   function buildLocationsLayer(locations: CuratedLocation[], decade: number | null): ScatterplotLayer {
     const filtered = filterLocationsByDecade(locations, decade);
-    const hasDiaryMatches = matchedLocationIds.size > 0;
     return new ScatterplotLayer({
       id: "locations-layer",
       data: filtered,
@@ -1688,75 +1580,17 @@ async function main(): Promise<void> {
       stroked: true,
       filled: true,
       getPosition: (d: CuratedLocation) => [d.lng, d.lat],
-      getRadius: (d: CuratedLocation) =>
-        hasDiaryMatches && matchedLocationIds.has(d.locationId) ? 7 : 6,
+      getRadius: 6,
       radiusMinPixels: 5,
-      radiusMaxPixels: (hasDiaryMatches ? 12 : 10),
+      radiusMaxPixels: 10,
       radiusUnits: "pixels" as const,
-      getFillColor: (d: CuratedLocation): [number, number, number, number] =>
-        hasDiaryMatches && matchedLocationIds.has(d.locationId)
-          ? [0, 224, 84, 240]     // Letterboxd green
-          : [255, 200, 60, 220],  // regular amber
-      getLineColor: (d: CuratedLocation): [number, number, number, number] =>
-        hasDiaryMatches && matchedLocationIds.has(d.locationId)
-          ? [255, 255, 255, 240]
-          : [255, 255, 255, 200],
-      lineWidthMinPixels: (hasDiaryMatches ? 2 : 1.5),
+      getFillColor: [255, 200, 60, 220], // amber
+      getLineColor: [255, 255, 255, 200],
+      lineWidthMinPixels: 1.5,
       updateTriggers: {
         getPosition: [decade],
-        getFillColor: [hasDiaryMatches],
-        getRadius: [hasDiaryMatches],
       },
     });
-  }
-
-  // --- Diary mode layers (clean pins, no labels/glow) ---
-  // Glow rings and text labels were removed to fix dense-area clutter
-  // (e.g. midtown Manhattan where 12+ pins cluster). Location names and
-  // film titles appear on hover via the deck.gl tooltip instead.
-  function buildDiaryLayers(): ScatterplotLayer[] {
-    if (!locationsData) return [];
-
-    // Build data: only diary-matched locations
-    const pinData: DiaryPinData[] = [];
-    for (const loc of locationsData.locations) {
-      if (!matchedLocationIds.has(loc.locationId)) continue;
-      const matches = diaryByLocation.get(loc.locationId);
-      if (!matches) continue;
-      const titles = matches.map((m) => m.filmTitle);
-      const filmLabel = titles.length <= 2
-        ? titles.join(", ")
-        : `${titles[0]} +${titles.length - 1}`;
-      pinData.push({
-        position: [loc.lng, loc.lat],
-        locationId: loc.locationId,
-        name: loc.name,
-        filmLabel,
-        location: loc,
-      });
-    }
-
-    // Solid pins — prominent green dots with crisp white stroke.
-    // Larger than before (glow/labels removed) so they're easy to
-    // hover and click. Tooltip provides all detail on interaction.
-    const pins = new ScatterplotLayer({
-      id: "diary-pins",
-      data: pinData,
-      pickable: true,
-      opacity: 1,
-      stroked: true,
-      filled: true,
-      getPosition: (d: DiaryPinData) => d.position,
-      getRadius: 8,
-      radiusMinPixels: 6,
-      radiusMaxPixels: 14,
-      radiusUnits: "pixels" as const,
-      getFillColor: [0, 224, 84, 230],
-      getLineColor: [255, 255, 255, 220],
-      lineWidthMinPixels: 2,
-    });
-
-    return [pins];
   }
 
   // Tooltip styling is handled by the `.deck-tooltip` CSS class in style.css.
@@ -1839,23 +1673,10 @@ async function main(): Promise<void> {
       return clampViewState(viewState);
     },
     layers: buildVisualizationLayers(currentMonth, currentUnit, computeFilteredCounts(currentUnit, activeCategories)),
-    getTooltip: ({ object }: { object?: AreaFeature | CircleDataPoint | CuratedLocation | DiaryPinData }) => {
+    getTooltip: ({ object }: { object?: AreaFeature | CircleDataPoint | CuratedLocation }) => {
       // No tooltip in block heatmap mode
       if (currentGrain === "block") return null;
       if (!object) return null;
-
-      // Diary pin tooltip — location name + film titles below
-      if ("filmLabel" in object) {
-        const d = object as DiaryPinData;
-        const matches = diaryByLocation.get(d.locationId) ?? [];
-        const filmLines = matches.map((m) => {
-          const stars = m.rating !== null ? ` ${renderStars(m.rating)}` : "";
-          return `<span style="color:#00e054">${escapeHtml(m.filmTitle)}${stars}</span>`;
-        }).join("<br/>");
-        return {
-          html: `<strong>${escapeHtml(d.name)}</strong><br/>${filmLines}`,
-        };
-      }
 
       // Location pin tooltip
       if ("locationId" in object) {
@@ -1888,18 +1709,11 @@ async function main(): Promise<void> {
         html: `<strong>${label}</strong><br/><span class="tooltip-count">${count}</span> shoots &middot; ${monthLabel(currentMonth)}`,
       };
     },
-    onClick: ({ object }: { object?: AreaFeature | CircleDataPoint | CuratedLocation | DiaryPinData }) => {
+    onClick: ({ object }: { object?: AreaFeature | CircleDataPoint | CuratedLocation }) => {
       // No detail panel in block heatmap mode
       if (currentGrain === "block") return;
       if (!object) {
         if (detailOpen) closeDetail();
-        return;
-      }
-
-      // Diary pin click — open location detail for the underlying location
-      if ("filmLabel" in object) {
-        const d = object as DiaryPinData;
-        openLocationDetail(d.location);
         return;
       }
 
@@ -2114,15 +1928,9 @@ async function main(): Promise<void> {
         const MAX_DISPLAY = 10;
         const displayed = areaFilms.slice(0, MAX_DISPLAY);
         const remaining = areaFilms.length - displayed.length;
-        const filmListHtml = displayed.map((f) => {
-          // Check if this film was watched (diary match)
-          const normKey = `${f.title.toLowerCase().trim()}::${f.year ?? "?"}`;
-          const diaryMatch = diaryByTitle.get(normKey);
-          const watchedBadge = diaryMatch
-            ? `<span class="diary-inline-badge">Watched${diaryMatch.rating !== null ? ` ${renderStars(diaryMatch.rating)}` : ""}</span>`
-            : "";
-          return `<li class="notable-film-item">${escapeHtml(f.title)} (${f.year ?? "?"})${watchedBadge} <span class="notable-film-location">@ ${escapeHtml(f.locationName)}</span></li>`;
-        }).join("");
+        const filmListHtml = displayed.map((f) =>
+          `<li class="notable-film-item">${escapeHtml(f.title)} (${f.year ?? "?"}) <span class="notable-film-location">@ ${escapeHtml(f.locationName)}</span></li>`,
+        ).join("");
         const moreHtml = remaining > 0
           ? `<li class="notable-film-more">and ${remaining} more</li>` : "";
         notableFilmsHtml = `
@@ -2242,39 +2050,9 @@ async function main(): Promise<void> {
         </div>`;
     }).join("");
 
-    // Build diary "You watched this" section if this location has matches
-    let diaryHtml = "";
-    const locDiaryMatches = diaryByLocation.get(location.locationId);
-    if (locDiaryMatches && locDiaryMatches.length > 0) {
-      const entriesHtml = locDiaryMatches.map((m) => {
-        const starsHtml = m.rating !== null
-          ? `<span class="diary-stars">${renderStars(m.rating)}</span>` : "";
-        const dateHtml = m.watchedDate
-          ? `<span class="diary-date">${formatDate(m.watchedDate)}</span>` : "";
-        const titleHtml = locDiaryMatches.length > 1
-          ? `<span class="diary-film-title">${escapeHtml(m.filmTitle)}</span>` : "";
-        return `
-          <div class="diary-match-entry">
-            ${titleHtml}
-            ${starsHtml}
-            ${dateHtml}
-            <a class="diary-link" href="${escapeHtml(m.letterboxdUrl)}" target="_blank" rel="noopener">Letterboxd \u2192</a>
-          </div>`;
-      }).join("");
-
-      diaryHtml = `
-        <div class="diary-match-section">
-          <div class="diary-match-header">
-            <span class="diary-badge">You watched this</span>
-          </div>
-          ${entriesHtml}
-        </div>`;
-    }
-
     detailPanel.innerHTML = `
       <button type="button" id="detail-close" aria-label="Close detail panel">\u2715</button>
       <h2>${escapeHtml(location.name)}</h2>
-      ${diaryHtml}
       <div class="detail-stat">
         <span class="detail-big">${films.length}</span>
         <span class="detail-label">${films.length === 1 ? "film" : "films"} shot here${currentDecade !== null ? ` (${currentDecade}s)` : ""}</span>
@@ -2297,26 +2075,6 @@ async function main(): Promise<void> {
   // --- Update layers ---
   function updateLayers(): void {
     updateActiveNotch();
-
-    // Diary mode: dim base boundary + diary glow/pins/labels only
-    if (diaryMode) {
-      captionEl.style.opacity = "0";
-      // Dimmer base for diary — let the green pins be the visual focus
-      const dimBase = new GeoJsonLayer({
-        id: "base-boundary",
-        data: currentUnit === "cd" ? cdBoundaries : zipBoundaries,
-        extruded: false,
-        pickable: false,
-        stroked: true,
-        filled: true,
-        getFillColor: currentTheme.baseDimmed,
-        getLineColor: currentTheme.baseDimmedLine,
-        lineWidthMinPixels: 0.5,
-      });
-      const diaryLayers = buildDiaryLayers();
-      deck.setProps({ layers: [dimBase, ...diaryLayers] });
-      return;
-    }
 
     if (currentGrain === "block") {
       // In block mode, hide captions and just render the heatmap
@@ -2426,88 +2184,8 @@ async function main(): Promise<void> {
         currentDecade = null;
         applyDecadeGrade(null);
         updateDecadePillStates();
-        // Also turn off diary mode when landmarks are disabled
-        if (diaryMode && diaryToggle) {
-          diaryMode = false;
-          diaryToggle.textContent = "Off";
-          diaryToggle.classList.remove("toggle-active-diary");
-          diaryToggle.setAttribute("aria-pressed", "false");
-          if (detailOpen) closeDetail();
-          setDiaryModeUI(false);
-        }
       }
       updateLayers();
-    });
-  }
-
-  // --- Diary mode toggle ---
-  /** Show/hide UI elements when entering or exiting diary mode. */
-  function setDiaryModeUI(active: boolean): void {
-    // Elements to hide in diary mode (not landmarks — diary is nested inside it)
-    const hideEls = [timeline, legend, unitRow, vizRow, typeRow, typeExpandable];
-
-    for (const el of hideEls) {
-      (el as HTMLElement).classList.toggle("diary-hidden", active);
-    }
-
-    captionEl.classList.toggle("diary-hidden", active);
-    diaryStatsCard.classList.toggle("diary-active", active);
-  }
-
-  if (diaryToggle) {
-    diaryToggle.addEventListener("click", (e) => {
-      e.stopPropagation();
-      diaryMode = !diaryMode;
-      diaryToggle!.textContent = diaryMode ? "On" : "Off";
-      diaryToggle!.classList.toggle("toggle-active-diary", diaryMode);
-      diaryToggle!.setAttribute("aria-pressed", String(diaryMode));
-
-      // Close any open detail panel when toggling
-      if (detailOpen) closeDetail();
-
-      setDiaryModeUI(diaryMode);
-
-      // Camera: diary mode = flat top-down (zoomed to Manhattan where most pins are),
-      // exit = restore based on current viz mode
-      const diaryView = { ...FLAT_VIEW_STATE, zoom: 11.5, latitude: 40.755 };
-      const targetView = diaryMode
-        ? diaryView
-        : currentVizMode === "bars" ? INITIAL_VIEW_STATE : FLAT_VIEW_STATE;
-      deck.setProps({
-        initialViewState: {
-          ...targetView,
-          transitionDuration: 1000,
-        },
-      });
-
-      updateLayers();
-    });
-  }
-
-  // --- Diary stats card: click a film row to fly-to its first location ---
-  if (hasDiaryData && locationsData && diaryData) {
-    diaryStatsCard.addEventListener("click", (e) => {
-      const filmEl = (e.target as HTMLElement).closest(".diary-stats-film");
-      if (!filmEl) return;
-      const title = filmEl.getAttribute("data-film-title");
-      if (!title) return;
-      const match = diaryData!.matches.find((m) => m.filmTitle === title);
-      if (!match || match.locationIds.length === 0) return;
-      // Find the first location with coordinates
-      const loc = locationsData!.locations.find((l) => match.locationIds.includes(l.locationId));
-      if (!loc) return;
-      // Fly camera to this location
-      deck.setProps({
-        initialViewState: {
-          ...FLAT_VIEW_STATE,
-          longitude: loc.lng,
-          latitude: loc.lat,
-          zoom: 14,
-          transitionDuration: 1200,
-        },
-      });
-      // Open the location detail panel
-      openLocationDetail(loc);
     });
   }
 
