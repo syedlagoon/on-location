@@ -1423,6 +1423,26 @@ async function main(): Promise<void> {
     return { countsKey: zip, label, formalLabel };
   }
 
+  /** Counts keys of the areas drawn on the map for a unit, read from the
+   *  boundary file. The counts data also holds keys with no polygon (parks,
+   *  unrecognised district numbers, ZIPs off the map); those are not areas
+   *  a visitor can see, so the rank line leaves them out. */
+  const areaKeysCache = new Map<UnitMode, string[]>();
+  function areaKeysInView(unit: UnitMode): string[] {
+    let keys = areaKeysCache.get(unit);
+    if (!keys) {
+      const features = unit === "cd" ? cdBoundaries.features : zipBoundaries.features;
+      const seen = new Set<string>();
+      for (const f of features) {
+        const resolved = resolveFeature(f as AreaFeature, unit);
+        if (resolved) seen.add(resolved.countsKey);
+      }
+      keys = [...seen];
+      areaKeysCache.set(unit, keys);
+    }
+    return keys;
+  }
+
   function computeFilteredCounts(
     unit: UnitMode,
     categories: Set<string> | null,
@@ -1960,11 +1980,11 @@ async function main(): Promise<void> {
     const areaCounts = countsMap[countsKey] ?? {};
     const currentCount = areaCounts[currentMonth] ?? 0;
 
-    // Rank among all areas this month
-    const allCounts: Array<{ key: string; count: number }> = [];
-    for (const [key, mc] of Object.entries(countsMap)) {
-      allCounts.push({ key, count: mc[currentMonth] ?? 0 });
-    }
+    // Rank among the areas in the current view this month
+    const allCounts = areaKeysInView(currentUnit).map((key) => ({
+      key,
+      count: countsMap[key]?.[currentMonth] ?? 0,
+    }));
     allCounts.sort((a, b) => b.count - a.count);
     const rank = allCounts.findIndex((a) => a.key === countsKey) + 1;
     const totalAreas = allCounts.length;
