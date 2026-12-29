@@ -1838,28 +1838,36 @@ async function main(): Promise<void> {
 
   let detailAreaFormalLabel: string | null = null;
 
-  /** Current-month figures for an area's detail panel. */
+  /** Current-month figures for an area's detail panel. `rankText` and
+   *  `rankLabel` are the two parts of the rank line. */
   function detailMonthStats(countsMap: Record<string, Record<string, number>>, countsKey: string): {
-    currentCount: number; rank: number; totalAreas: number; trendChar: string; trendClass: string;
+    currentCount: number; rankText: string; rankLabel: string; trendChar: string; trendClass: string;
   } {
     const areaCounts = countsMap[countsKey] ?? {};
     const currentCount = areaCounts[currentMonth] ?? 0;
 
-    // Rank among the areas in the current view this month
-    const allCounts = areaKeysInView(currentUnit).map((key) => ({
-      key,
-      count: countsMap[key]?.[currentMonth] ?? 0,
-    }));
-    allCounts.sort((a, b) => b.count - a.count);
-    const rank = allCounts.findIndex((a) => a.key === countsKey) + 1;
-    const totalAreas = allCounts.length;
+    // Rank among the areas in the current view this month. Areas with the
+    // same count share a rank, and the next rank skips past them (two areas
+    // tied at #12 are followed by #14).
+    const areaKeys = areaKeysInView(currentUnit);
+    let higher = 0;
+    let same = 0;
+    for (const key of areaKeys) {
+      const count = countsMap[key]?.[currentMonth] ?? 0;
+      if (count > currentCount) higher++;
+      else if (count === currentCount && key !== countsKey) same++;
+    }
+    // An area with no shoots is not ranked.
+    const ranked = currentCount > 0;
+    const rankText = ranked ? `${same > 0 ? "Tied " : ""}#${higher + 1}` : "";
+    const rankLabel = ranked ? `of ${areaKeys.length} areas this month` : "No shoots this month";
 
     // Month-over-month trend
     const monthIdx = months.indexOf(currentMonth);
     const prevCount = monthIdx > 0 ? (areaCounts[months[monthIdx - 1]] ?? 0) : 0;
     const trendChar = currentCount > prevCount ? "\u2191" : currentCount < prevCount ? "\u2193" : "\u2192";
     const trendClass = currentCount > prevCount ? "trend-up" : currentCount < prevCount ? "trend-down" : "trend-flat";
-    return { currentCount, rank, totalAreas, trendChar, trendClass };
+    return { currentCount, rankText, rankLabel, trendChar, trendClass };
   }
 
   /** Sparkline geometry for an area across all months, plus the current-month marker. */
@@ -1888,15 +1896,16 @@ async function main(): Promise<void> {
    *  figures in place. The full render (top months, films) runs on mouseup. */
   function refreshDetailMonth(countsKey: string): void {
     const countsMap = computeFilteredCounts(currentUnit, activeCategories);
-    const { currentCount, rank, trendChar, trendClass } = detailMonthStats(countsMap, countsKey);
+    const { currentCount, rankText, rankLabel, trendChar, trendClass } = detailMonthStats(countsMap, countsKey);
     const { cx, cy } = detailSparkline(countsMap[countsKey] ?? {});
     const q = (name: string) => detailPanel.querySelector<HTMLElement | SVGElement>(`[data-detail="${name}"]`);
     const countEl = q("count");
     const monthEl = q("month");
     const trendEl = q("trend");
     const rankEl = q("rank");
+    const rankLabelEl = q("rank-label");
     const marker = q("marker");
-    if (!countEl || !monthEl || !trendEl || !rankEl || !marker) {
+    if (!countEl || !monthEl || !trendEl || !rankEl || !rankLabelEl || !marker) {
       // Panel isn't showing an area (e.g. a location pin): nothing to patch.
       return;
     }
@@ -1904,7 +1913,9 @@ async function main(): Promise<void> {
     monthEl.textContent = monthLabel(currentMonth);
     trendEl.textContent = trendChar;
     trendEl.setAttribute("class", trendClass);
-    rankEl.textContent = `#${rank}`;
+    rankEl.textContent = rankText;
+    rankEl.toggleAttribute("hidden", rankText === "");
+    rankLabelEl.textContent = rankLabel;
     marker.setAttribute("cx", String(cx));
     marker.setAttribute("cy", String(cy));
   }
@@ -1922,7 +1933,7 @@ async function main(): Promise<void> {
     // Build panel content
     const countsMap = computeFilteredCounts(currentUnit, activeCategories);
     const areaCounts = countsMap[countsKey] ?? {};
-    const { currentCount, rank, totalAreas, trendChar, trendClass } = detailMonthStats(countsMap, countsKey);
+    const { currentCount, rankText, rankLabel, trendChar, trendClass } = detailMonthStats(countsMap, countsKey);
 
     // Top 3 months for this area
     const monthEntries = Object.entries(areaCounts)
@@ -1979,8 +1990,8 @@ async function main(): Promise<void> {
         <span class="detail-label">shoots in <span data-detail="month">${monthLabel(currentMonth)}</span> <span data-detail="trend" class="${trendClass}">${trendChar}</span></span>
       </div>
       <div class="detail-stat">
-        <span class="detail-rank" data-detail="rank">#${rank}</span>
-        <span class="detail-label">of ${totalAreas} areas this month</span>
+        <span class="detail-rank" data-detail="rank"${rankText ? "" : " hidden"}>${rankText}</span>
+        <span class="detail-label" data-detail="rank-label">${rankLabel}</span>
       </div>
       <div class="detail-section">
         <h3>Activity over time</h3>
