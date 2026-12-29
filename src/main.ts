@@ -1029,6 +1029,13 @@ async function main(): Promise<void> {
     "Toggle theme",
   );
 
+  // The aria-label on these buttons hides their visible text from screen
+  // readers, so the state is exposed with aria-pressed. "Pressed" is the
+  // second option of each pair: Day, ZIP, Circles.
+  themeToggle.setAttribute("aria-pressed", String(currentThemeName === "day"));
+  unitToggle.setAttribute("aria-pressed", String(currentUnit === "zip"));
+  vizToggle.setAttribute("aria-pressed", String(currentVizMode === "circles"));
+
   // Assemble toolbar
   toolbar.append(themeRow, unitRow, vizRow, typeRow, typeExpandable);
   if (landmarksRow && landmarksExpandable) {
@@ -1106,6 +1113,8 @@ async function main(): Promise<void> {
   timelineTrack.setAttribute("aria-valuemin", "0");
   timelineTrack.setAttribute("aria-valuemax", String(months.length - 1));
   timelineTrack.setAttribute("aria-valuenow", String(currentMonthIdx));
+  // Without this a screen reader announces the index ("37"), not the month.
+  timelineTrack.setAttribute("aria-valuetext", monthLabel(currentMonth));
   timelineTrack.setAttribute("tabindex", "0");
 
   const notchElements: HTMLDivElement[] = [];
@@ -1210,6 +1219,7 @@ async function main(): Promise<void> {
     }
     timelineLabel.textContent = monthLabel(currentMonth);
     timelineTrack.setAttribute("aria-valuenow", String(currentMonthIdx));
+    timelineTrack.setAttribute("aria-valuetext", monthLabel(currentMonth));
   }
 
   // --- Title overlay ---
@@ -2367,6 +2377,7 @@ async function main(): Promise<void> {
     e.stopPropagation();
     const next: ThemeName = currentThemeName === "night" ? "day" : "night";
     themeToggle.textContent = next === "night" ? "Night" : "Day";
+    themeToggle.setAttribute("aria-pressed", String(next === "day"));
     applyTheme(next);
   });
 
@@ -2375,6 +2386,7 @@ async function main(): Promise<void> {
     e.stopPropagation();
     currentUnit = currentUnit === "cd" ? "zip" : "cd";
     unitToggle.textContent = currentUnit === "cd" ? "CD" : "ZIP";
+    unitToggle.setAttribute("aria-pressed", String(currentUnit === "zip"));
     // Close detail panel — area keys are unit-specific and won't match after switch
     if (detailOpen) closeDetail();
     buildNotches();
@@ -2386,6 +2398,7 @@ async function main(): Promise<void> {
     e.stopPropagation();
     currentVizMode = currentVizMode === "bars" ? "circles" : "bars";
     vizToggle.textContent = currentVizMode === "bars" ? "Bars" : "Circles";
+    vizToggle.setAttribute("aria-pressed", String(currentVizMode === "circles"));
 
     // Transition camera: bars = isometric (pitch 45), circles = top-down (pitch 0)
     const targetView = currentVizMode === "bars" ? INITIAL_VIEW_STATE : FLAT_VIEW_STATE;
