@@ -194,6 +194,25 @@ const CD_NEIGHBORHOOD_NAMES: Record<string, string> = {
   "Staten Island-3": "South Shore",
 };
 
+/** Joint Interest Areas that are parks. They belong to no community
+ *  district, so the district view draws them as areas of their own.
+ *  Keys follow the districts' format, with N the last two digits of the
+ *  boundary code (164 -> "Manhattan-64"); the permit data uses the same.
+ *  The two airport areas (480 LaGuardia, 483 JFK) are left out and stay
+ *  undrawn. */
+const PARK_AREA_NAMES: Record<string, string> = {
+  "Manhattan-64": "Central Park",
+  "Bronx-26": "Van Cortlandt Park",
+  "Bronx-27": "Bronx Park",
+  "Bronx-28": "Pelham Bay Park",
+  "Brooklyn-55": "Prospect Park",
+  "Brooklyn-56": "Gateway National Recreation Area",
+  "Queens-81": "Flushing Meadows-Corona Park",
+  "Queens-82": "Forest Park",
+  "Queens-84": "Gateway National Recreation Area",
+  "Staten Island-95": "Gateway National Recreation Area",
+};
+
 const ZIP_NEIGHBORHOOD_NAMES: Record<string, string> = {
   // --- Manhattan ---
   "10001": "Chelsea",
@@ -483,8 +502,8 @@ let currentTheme: ThemePalette = THEMES[currentThemeName];
 
 /**
  * Convert a `boro_cd` string (e.g. "105") to a counts key (e.g. "Manhattan-5").
- * Returns null for Joint Interest Areas (e.g. 164 Central Park, 226 Van
- * Cortlandt Park, 227 Bronx Park, 228 Pelham Bay Park).
+ * Parks among the Joint Interest Areas get a key too (164 Central Park ->
+ * "Manhattan-64"). Returns null for the rest: the two airports.
  */
 function cdKey(boro_cd: string): string | null {
   const num = parseInt(boro_cd, 10);
@@ -496,11 +515,14 @@ function cdKey(boro_cd: string): string | null {
   const boroughName = BOROUGH_NAMES[boroughCode];
   if (!boroughName) return null;
 
+  const key = `${boroughName}-${cdNumber}`;
+
   // JIAs are numbered above the borough's last district. The Bronx ones
   // are 26-28, so a single cut-off for all boroughs does not catch them.
-  if (cdNumber < 1 || cdNumber > CD_COUNT_BY_BOROUGH[boroughCode]) return null;
+  const isDistrict = cdNumber >= 1 && cdNumber <= CD_COUNT_BY_BOROUGH[boroughCode];
+  if (!isDistrict && !(key in PARK_AREA_NAMES)) return null;
 
-  return `${boroughName}-${cdNumber}`;
+  return key;
 }
 
 /** Generate inclusive array of "YYYY-MM" strings from min to max. */
@@ -1329,6 +1351,10 @@ async function main(): Promise<void> {
       const key = cdKey(props.boro_cd);
       if (!key) return null;
       const [borough, cdNum] = key.split("-");
+      // A park is not a community district: show its name, with the
+      // borough alone as the line underneath.
+      const parkName = PARK_AREA_NAMES[key];
+      if (parkName) return { countsKey: key, label: parkName, formalLabel: borough };
       const formalLabel = `${borough} CD ${cdNum}`;
       const label = CD_NEIGHBORHOOD_NAMES[key] ?? formalLabel;
       return { countsKey: key, label, formalLabel };
@@ -1342,9 +1368,9 @@ async function main(): Promise<void> {
   }
 
   /** Counts keys of the areas drawn on the map for a unit, read from the
-   *  boundary file. The counts data also holds keys with no polygon (parks,
-   *  unrecognised district numbers, ZIPs off the map); those are not areas
-   *  a visitor can see, so the rank line leaves them out. */
+   *  boundary file. The counts data also holds keys that are not drawn
+   *  (airports, unrecognised district numbers, ZIPs off the map); a visitor
+   *  cannot see those, so the rank line leaves them out. */
   const areaKeysCache = new Map<UnitMode, string[]>();
   function areaKeysInView(unit: UnitMode): string[] {
     let keys = areaKeysCache.get(unit);
