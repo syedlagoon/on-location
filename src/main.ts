@@ -141,11 +141,22 @@ const BOROUGH_NAMES: Record<number, string> = {
   5: "Staten Island",
 };
 
+/** Number of community districts in each borough (59 in all), keyed by
+ *  borough code. Higher numbers in the boundary file are Joint Interest
+ *  Areas: parks and airports that belong to no district. */
+const CD_COUNT_BY_BOROUGH: Record<number, number> = {
+  1: 12,
+  2: 12,
+  3: 18,
+  4: 14,
+  5: 3,
+};
+
 /** Colloquial neighborhood names for each community district.
  *  Keys match the counts-key format ("Borough-N"). */
 const CD_NEIGHBORHOOD_NAMES: Record<string, string> = {
   "Manhattan-1": "Financial District / Tribeca",
-  "Manhattan-2": "Lower East Side / Chinatown",
+  "Manhattan-2": "Greenwich Village / SoHo",
   "Manhattan-3": "East Village / Lower East Side",
   "Manhattan-4": "Chelsea / Clinton",
   "Manhattan-5": "Midtown",
@@ -162,10 +173,10 @@ const CD_NEIGHBORHOOD_NAMES: Record<string, string> = {
   "Bronx-4": "Highbridge / Concourse",
   "Bronx-5": "Fordham / University Heights",
   "Bronx-6": "Belmont / East Tremont",
-  "Bronx-7": "Kingsbridge / Riverdale",
-  "Bronx-8": "Throgs Neck / Pelham Bay",
+  "Bronx-7": "Bedford Park / Norwood",
+  "Bronx-8": "Riverdale / Kingsbridge",
   "Bronx-9": "Parkchester / Soundview",
-  "Bronx-10": "Co-op City / Eastchester",
+  "Bronx-10": "Throgs Neck / Co-op City",
   "Bronx-11": "Morris Park / Pelham Parkway",
   "Bronx-12": "Williamsbridge / Baychester",
   "Brooklyn-1": "Williamsburg / Greenpoint",
@@ -488,7 +499,8 @@ let currentTheme: ThemePalette = THEMES[currentThemeName];
 
 /**
  * Convert a `boro_cd` string (e.g. "105") to a counts key (e.g. "Manhattan-5").
- * Returns null for Joint Interest Areas (CD number > 30).
+ * Returns null for Joint Interest Areas (e.g. 164 Central Park, 226 Van
+ * Cortlandt Park, 227 Bronx Park, 228 Pelham Bay Park).
  */
 function cdKey(boro_cd: string): string | null {
   const num = parseInt(boro_cd, 10);
@@ -497,11 +509,12 @@ function cdKey(boro_cd: string): string | null {
   const boroughCode = Math.floor(num / 100);
   const cdNumber = num % 100;
 
-  // JIAs have CD numbers above 30
-  if (cdNumber > 30) return null;
-
   const boroughName = BOROUGH_NAMES[boroughCode];
   if (!boroughName) return null;
+
+  // JIAs are numbered above the borough's last district. The Bronx ones
+  // are 26-28, so a single cut-off for all boroughs does not catch them.
+  if (cdNumber < 1 || cdNumber > CD_COUNT_BY_BOROUGH[boroughCode]) return null;
 
   return `${boroughName}-${cdNumber}`;
 }
