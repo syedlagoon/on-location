@@ -21,12 +21,10 @@
     "@anthropic-ai/sdk": "^0.39.0",
     "@deck.gl/aggregation-layers": "^9.3.2",
     "@deck.gl/core": "^9.3.2",
-    "@deck.gl/geo-layers": "^9.3.2",
     "@deck.gl/layers": "^9.3.2",
     "@luma.gl/effects": "^9.3.3",
     "@luma.gl/engine": "^9.3.3",
-    "@luma.gl/webgl": "^9.3.3",
-    "deck.gl": "^9.3.2"
+    "@luma.gl/webgl": "^9.3.3"
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
