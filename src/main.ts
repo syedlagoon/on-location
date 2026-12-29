@@ -1895,8 +1895,12 @@ async function main(): Promise<void> {
   }
 
   // --- Hero dismiss (cinematic pull-back) ---
+  // Guarded by its own flag: an early click or key press goes through
+  // skipHero(), which has already set heroDismissed by the time it calls this.
+  let heroPulledBack = false;
   function dismissHero(): void {
-    if (heroDismissed) return;
+    if (heroPulledBack) return;
+    heroPulledBack = true;
     heroDismissed = true;
     try { sessionStorage.setItem("heroShown", "1"); } catch { /* sandboxed */ }
     hero.classList.add("hero-fade");
